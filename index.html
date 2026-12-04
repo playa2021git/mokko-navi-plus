@@ -69,6 +69,7 @@ h2{font-size:11px;letter-spacing:.08em;color:var(--sub);margin:0 0 6px;font-weig
 
 #stage{position:relative;background:#eceff1;overflow:hidden}
 #stage canvas{display:block;width:100%;height:100%}
+#stage canvas:not(#dimCv){touch-action:none}
 #dimCv{position:absolute;inset:0;width:100%;height:100%;background:#fffdf8;z-index:2}
 .viewbar{position:absolute;left:8px;top:8px;display:flex;gap:4px;flex-wrap:wrap;z-index:3}
 .viewbar button{padding:3px 8px;font-size:11.5px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -196,6 +197,7 @@ header .about{font-size:11px;color:var(--sub);text-decoration:underline;cursor:p
 .rcard .mm{font-size:10.5px;color:var(--sub);font-variant-numeric:tabular-nums}
 .rcard .rw{font-size:10.5px;color:#7b7166;line-height:1.45}
 .qcards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.more-works{align-self:flex-start;margin:12px 0;padding:8px 12px}
 .qcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;
   display:flex;flex-direction:column;gap:5px}
 .qcard .t{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -523,10 +525,12 @@ body.dim main{height:calc(100vh - 42px)}
 <div id="picker">
   <button id="pClose" hidden>閉じる</button>
   <h3>作る作品を選ぼう</h3>
-  <p class="lead">教材の作品例A〜Jと、近藤オリジナルK・Lを選べます。<br>
+  <p class="lead">教材の作品例A〜Jから選べます。<br>
     あとから<b>角の加工・板の長さ・作品のサイズ</b>を自分好みに変えられます。</p>
   <div id="recoHead"></div>
   <div class="cards" id="cards"></div>
+  <button class="more-works" id="moreWorks" type="button" aria-controls="originalCards" aria-expanded="false">10作品以外の作例も見たい。</button>
+  <div class="cards" id="originalCards" hidden></div>
   <p class="pfoot">
     <b>★の見方</b>　★は「組み立ての難しさ」です。切る回数や釘の本数より、
     <b>その板を、どこで受けてもらえるか</b>で難しさが決まります。<br>
@@ -878,9 +882,9 @@ const REF_KINDS={
    ========================================================= */
 const state={ work:'A', corner:null, cornerBoth:false, off:{}, refs:[], nextRef:1, sel:null, selKind:'part',
   showNails:false, showDim:false, showNames:true, showEnds:false, room:false, scene:'desk',
-  nestX:{}, nestBoard:{}, flip:{}, screen:'main', drawZoom:null,
+  nestX:{}, nestBoard:{}, flip:{}, paperStock:true, screen:'main', drawZoom:null,
   quiz:null, reco:null, refFull:null, // そうだんの答え・おすすめ作品・入りきらなかった物
-  warned:false,        // 「材料の右はしが余っている」に一度OKしたか
+  warned:false,        // 材料端の余りを確認して進んだか
   who:'',              // 名前（説明書に印刷する）
   gap:5,kSplit:false,bookend:false,dimStep5:true,        // 生徒が解除すると1mm単位
   dims:{},             // スライダーで変えた寸法（作品を選びなおすとまっさら）
@@ -990,7 +994,45 @@ function hitBox(a,b,t=0.6){ return [0,1,2].every(i=>a.min[i]<b.max[i]-t && b.min
 /* =========================================================
    5) 材料取り（600mmの棒を切り分けるだけ）
    ========================================================= */
-function nest(ps,useLayout=true){
+// 説明書の材料取り図。材料A・B・Cごとに、左端から取る部品と右端から取る部品。
+const PAPER_STOCK={
+  A:[[['bo'],['L']],[['sh'],['R']],[['b1'],['b2']]],
+  B:[[['L'],['bo']],[['R'],['sh']],[['b1','b2'],['b3']]],
+  C:[[['bo'],['L']],[['dv'],['R']],[['b1'],['b2']]],
+  D:[[['bo','dv'],['sh']],[['L'],['R']],[['b1'],['b2']]],
+  E:[[['bo','sh'],['tp']],[['L'],['R']],[['b1'],['b2']]],
+  F:[[['bo'],['d1']],[['d2','L'],['R','d3']],[['b1'],[]]],
+  G:[[['bo','h1'],['bk']],[['L','R'],['dv']],[['f1'],['f2']]],
+  H:[[['bo','sh'],['dv']],[['L'],['R']],[['b1','b2'],['b3']]],
+  I:[[['bo'],['sh']],[['L','R'],['dv']],[['b1'],['b2']]],
+  J:[[['bo'],['dB']],[['L','R'],['dA']],[['fr'],['bk']]],
+};
+// 材料端に接しない板のうち、加工する角を左向きに置くもの。
+const PAPER_INNER_FLIPS={F:'L',I:'R',J:'R'};
+function usesPaperStock(){return state.paperStock&&Object.hasOwn(PAPER_STOCK,state.work);}
+function placePaperStock(items,boards,key){
+  const byId=new Map(items.map(it=>[it.id,it]));
+  const rows=PAPER_STOCK[key].map(([leftIds,rightIds],i)=>{
+    // Gで手穴を選ぶと、後付け取っ手の共通材がなくなる。
+    const left=leftIds.map(id=>byId.get(id)).filter(Boolean);
+    const right=rightIds.map(id=>byId.get(id)).filter(Boolean);
+    const length=right.reduce((sum,it)=>sum+it.len+state.gap,0);
+    let x=0;
+    const row=left.map(it=>{const q={...it,x};x+=it.len+state.gap;return q;});
+    if(x+length-state.gap>boards[i].w)return null;
+    x=boards[i].w-length+state.gap;
+    for(const it of right){row.push({...it,x,fromRight:true});x+=it.len+state.gap;}
+    return row;
+  });
+  if(rows.some(row=>!row)||rows.flat().length!==items.length)return false;
+  rows.forEach((row,i)=>{
+    boards[i].placed=row;
+    const last=row.at(-1);
+    boards[i].cursor=last?last.x+last.len:0;
+  });
+  return true;
+}
+function nest(ps,useLayout=true,paperKey=useLayout&&usesPaperStock()?state.work:null){
   const assigned=ps.some(p=>p.process==="split")?{bo:"A",L:"B",sh:"C"}:useLayout?state.nestBoard:{},positions=useLayout?state.nestX:{};
   const boards=STOCK.map(s=>({...s,placed:[],cursor:0}));
   /* nestKey が同じ部品は、1枚の切れ端から取る（取っ手など） */
@@ -1001,7 +1043,8 @@ function nest(ps,useLayout=true){
       process:p.process,members:p.nestKey?ps.filter(q=>q.nestKey===p.nestKey).map(q=>q.id):[p.id]});
   }
   items.sort((a,b)=>b.len-a.len);
-  /* 初めは左から順に並べるだけ。どこに置くかは生徒が決める。 */
+  const paper=paperKey&&!Object.keys(assigned).length&&placePaperStock(items,boards,paperKey);
+  /* 説明書どおりに収まらない編集寸法は、従来の自動配置で収まる組を探す。 */
   /* 縦びきはしないので、板はばがぴったり同じ材料にしか置けない */
   const put=it=>{
     for(const bd of boards){
@@ -1014,7 +1057,7 @@ function nest(ps,useLayout=true){
     return false;
   };
   const left=[];
-  for(const it of items) if(!put(it)) left.push(it);
+  if(!paper)for(const it of items) if(!put(it)) left.push(it);
   // 長い順だけでは収まらない場合、同じ幅の材料への割り当てを探し直す。
   if(left.length){
     const used=boards.map(()=>0), assignment=[];
@@ -1038,13 +1081,13 @@ function nest(ps,useLayout=true){
   }
 
   for(const bd of boards){
-    /* 保存した位置で部品の並び順を決める。3枚取りは左2枚・右1枚で材料端を使う。 */
+    /* 保存やドラッグで指定した位置を、初期位置に優先する。 */
     for(const q of bd.placed){
       const mx=positions[q.id];
       if(mx!==undefined)q.x=Math.max(0,Math.min(bd.w-q.len,mx));
     }
     bd.placed.sort((a,b)=>a.x-b.x);
-    if(bd.placed.length===3){
+    if(!paperKey&&bd.placed.length===3){
       const [first,second,last]=bd.placed;
       first.x=0;
       second.x=first.len+state.gap;
@@ -1061,9 +1104,11 @@ function nest(ps,useLayout=true){
       q.endS=q.x<=0.5;q.endE=q.x+q.len>=bd.w-0.5;
       const part=ps.find(p=>p.id===q.id);
       const cutTop=cornerTarget(part)&&(part.corners||part.c)[3].type!=='none';
+      const paperFlip=paper&&(q.fromRight||PAPER_INNER_FLIPS[paperKey]===q.id);
       // 前上の加工は長さ方向の上端にある。工場カット面は必ず下端に合わせる。
       q.cornerLocked=cutTop&&(q.endS||q.endE);
-      q.flipped=q.cornerLocked?q.endE:!!(useLayout?state.flip[q.id]??(cutTop&&part.id==='R'):false);
+      const defaultFlip=paper?paperFlip:cutTop&&part.id==='R';
+      q.flipped=q.cornerLocked?q.endE:!!(useLayout?state.flip[q.id]??defaultFlip:paperFlip);
     }
     /* 余り（すき間）を全部拾う */
     bd.gaps=[]; let cur=0;
@@ -1071,7 +1116,7 @@ function nest(ps,useLayout=true){
     if(bd.w-cur>0.5) bd.gaps.push([cur,bd.w]);
     bd.rest=Number(mm(bd.gaps.reduce((t,g)=>t+(g[1]-g[0]),0)));
   }
-  return {boards,left};
+  return {boards,left,paper:!!paper};
 }
 /* 部品を動かせる範囲（隣の部品と材料の端で押さえる） */
 function nestRange(ps,id){
@@ -1079,7 +1124,7 @@ function nestRange(ps,id){
   for(const bd of boards){
     const i=bd.placed.findIndex(q=>q.id===id||(q.members||[]).includes(id)); if(i<0) continue;
     const q=bd.placed[i], prev=bd.placed[i-1], next=bd.placed[i+1];
-    if(bd.placed.length===3)return {bd,q,lo:q.x,hi:q.x};
+    if(!usesPaperStock()&&bd.placed.length===3)return {bd,q,lo:q.x,hi:q.x};
     return {bd, q, lo: prev?prev.x+prev.len+state.gap:0,
                  hi:(next?next.x-state.gap:bd.w)-q.len};
   }
@@ -1242,7 +1287,8 @@ function endReport(ps){
       });
       out.push({ id:p.id, label:p.label, which,
         where: AXNAME[ax][sign>0?1:0],
-        ok: (onFloor&&supportedEnd(p,sign,ps))||joined, fair: false,
+        ok: (onFloor&&supportedEnd(p,sign,ps))||joined,
+        fair: usesPaperStock()&&flush&&ax===0&&(p.role==='back'||p.role==='front'),
         why: onFloor?'置く面に接している'
             :(joined?'他の板と突き合わせている'
             :(flush?'他の板と面がそろっている':'何とも接していない')) });
@@ -2129,7 +2175,10 @@ if(HAS3D){
     orbit.dist=r/Math.sin(Math.min(vf,hf)/2)*1.16;
   };
 
-  const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let drag=null;
+  const canvas=renderer.domElement;
+  const ray=new THREE.Raycaster(), ndc=new THREE.Vector2();
+  const touches=new Map();
+  let drag=null,pendingTouch=null,multiTouch=false,pinch=null;
   function toN(e){ const r=renderer.domElement.getBoundingClientRect();
     ndc.x=((e.clientX-r.left)/r.width)*2-1; ndc.y=-((e.clientY-r.top)/r.height)*2+1; }
   function hitObj(e){ toN(e); ray.setFromCamera(ndc,camera);
@@ -2161,23 +2210,53 @@ if(HAS3D){
     refresh();
   }
 
-  renderer.domElement.addEventListener('pointerdown',e=>{
-    if(e.button!==0)return;
-    renderer.domElement.setPointerCapture(e.pointerId);
+  function startDrag(e){
     const h=hitObj(e);
-    if(h && h.kind==='hole'){ drag={mode:'hole',which:h.which}; moveHole(e,h.which); return; }
+    const pointerId=e.pointerId;
+    if(h && h.kind==='hole'){ drag={pointerId,mode:'hole',which:h.which}; moveHole(e,h.which); return; }
     /* 普通の左ボタン：入れたモノの上をつかんだら、そのモノを動かす。
        それ以外（板や空白）は視点をまわす。 */
     if(h && h.kind==='ref'){
       if(state.sel!==h.id||state.selKind!=='ref'){ state.sel=h.id; state.selKind='ref'; refresh(); }
       const rf=state.refs.find(r=>r.id===h.id);
-      drag={mode:'move',id:h.id,up:e.shiftKey,planeY:rf.pos[1],from:onPlane(e,rf.pos[1]),sy:e.clientY,base:[...rf.pos]};
+      drag={pointerId,mode:'move',id:h.id,up:e.shiftKey,planeY:rf.pos[1],from:onPlane(e,rf.pos[1]),sy:e.clientY,base:[...rf.pos]};
       return;
     }
-    drag={mode:'orbit',x:e.clientX,y:e.clientY,yaw:orbit.yaw,pitch:orbit.pitch,moved:false,hit:h};
+    drag={pointerId,mode:'orbit',x:e.clientX,y:e.clientY,yaw:orbit.yaw,pitch:orbit.pitch,moved:false,hit:h};
+  }
+  function touchSpan(){
+    const [a,b]=touches.values();
+    return Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY));
+  }
+  function resetPinch(){
+    pinch=touches.size===2?{span:touchSpan(),distance:orbit.dist}:null;
+  }
+  function setZoom(distance){orbit.dist=clamp(distance,120,3500);}
+  canvas.addEventListener('pointerdown',e=>{
+    if(e.button!==0||(e.pointerType!=='touch'&&touches.size))return;
+    canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType!=='touch'){startDrag(e);return;}
+    touches.set(e.pointerId,e);
+    // 2本指タップで板や穴を選ばないよう、移動か指を離すまで待つ。
+    if(touches.size===1){pendingTouch=e;drag=null;return;}
+    multiTouch=true;
+    pendingTouch=drag=null;
+    resetPinch();
   });
-  renderer.domElement.addEventListener('pointermove',e=>{
-    if(!drag) return;
+  canvas.addEventListener('pointermove',e=>{
+    if(touches.has(e.pointerId)){
+      touches.set(e.pointerId,e);
+      if(multiTouch){
+        if(pinch)setZoom(pinch.distance*pinch.span/touchSpan());
+        return;
+      }
+      if(pendingTouch){
+        const travel=Math.abs(e.clientX-pendingTouch.clientX)+Math.abs(e.clientY-pendingTouch.clientY);
+        if(travel<=4)return;
+        startDrag(pendingTouch);pendingTouch=null;
+      }
+    }
+    if(drag?.pointerId!==e.pointerId)return;
     if(drag.mode==='hole'){ moveHole(e,drag.which); return; }
     if(drag.mode==='orbit'){
       const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
@@ -2199,15 +2278,28 @@ if(HAS3D){
     rf.pos=drag.base.map((v,i)=>v+d[i]); rf.pos[1]=Math.max(rf.h/2,rf.pos[1]); rf.inside=false;
     refresh();
   });
-  renderer.domElement.addEventListener('pointerup',e=>{
-    if(drag&&drag.mode==='orbit'&&!drag.moved){
+  function finishPointer(e){
+    const released=e.type==='pointerup';
+    if(touches.delete(e.pointerId)){
+      if(multiTouch){
+        resetPinch();
+        if(!touches.size)multiTouch=false;
+        return;
+      }
+      if(released&&pendingTouch)startDrag(pendingTouch);
+      pendingTouch=null;
+    }
+    if(drag?.pointerId!==e.pointerId)return;
+    if(released&&drag.mode==='orbit'&&!drag.moved){
       const h=drag.hit||hitObj(e);
       if(h?.kind==='part')focusParts([h.id]);
       else{clearSelection();refresh();}
-    } drag=null;
-  });
-  renderer.domElement.addEventListener('wheel',e=>{ e.preventDefault();
-    orbit.dist=Math.max(120,Math.min(3500,orbit.dist*(1+Math.sign(e.deltaY)*.12)));
+    }
+    drag=null;
+  }
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,finishPointer);
+  canvas.addEventListener('wheel',e=>{ e.preventDefault();
+    setZoom(orbit.dist*(1+Math.sign(e.deltaY)*.12));
   },{passive:false});
 
   /* 入れたモノを選んでいるとき、矢印キーで5mmずつ動かす（タッチパッドの補助） */
@@ -2240,7 +2332,7 @@ if(HAS3D){
     orbit.target.addScaledVector(screenUp,Number(button.dataset.pan)*visibleHeight*0.08);
   });
   document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{
-    orbit.dist=Math.max(120,Math.min(3500,orbit.dist*(b.dataset.z==='in'?.82:1.22))); });
+    setZoom(orbit.dist*(b.dataset.z==='in'?.82:1.22)); });
 
   /* ---- 描くのは「変わったときだけ」 ----
      ずっと毎秒60回描き直すと、非力なChromebookでは操作までもたつく。
@@ -2502,7 +2594,7 @@ function stockCornerBottomMargin(b,ps,u){
 function stockMeasureLines(board){
   const marks=new Map();
   for(const piece of board.placed){
-    const origin=piece.endE?board.w:0;
+    const origin=piece.endE||(piece.fromRight&&!piece.endS)?board.w:0;
     for(const mark of [piece.x,piece.x+piece.len]){
       if(mark<=1e-6||mark>=board.w-1e-6)continue;
       marks.set(origin+':'+mm(mark),{origin,mark,distance:Math.abs(mark-origin)});
@@ -2778,7 +2870,7 @@ function drawNest(){
     : (state.showEnds
         ? `／ <span style="color:#00a344">緑＝製材所が切った端</span>・端までドラッグで並べ替え、A/B間で移動・交換`
         : `／ 左右にドラッグ、端で並べ替え・A/B間で移動・部品の上で交換（切りしろ ${state.gap}mm）`))
-    + (boards.some(b=>b.placed.length&&b.placed.at(-1).x+b.placed.at(-1).len<b.w-.5)?'<br>材料の右端にも、製材所で切られた面があります。部品を移動して活用できないか考えてみよう。接合や接地に適した場所で使えるかを考え、使わない選択もできます。':'')
+    + (endsUnused(boards).length?'<br>材料の端に余りがあります。部品を端まで動かして、製材所で切られた面を活用できます。':'')
     + ps.map(p=>{const target=supportedFlipCandidate(ps,p.id);return target?'<br><span style="color:#b0463c">'+esc(p.label)+'：製材所の端が'+target.from+'側です。</span> <button data-end-flip="'+p.id+'"'+(target.floor?' data-floor-flip="'+p.id+'"':'')+'>'+target.label+'</button>':'';}).join('')
     + (nestMessage?'<br><b role="status">'+esc(nestMessage)+'</b>':'')
     + (hn.length?'<br>'+hn.join('　／　')+'　※穴も左右にドラッグできます':'')
@@ -2822,7 +2914,7 @@ nestCv.addEventListener('pointermove',e=>{
   for(const target of [0, nestDrag.bw-nestDrag.len, nestDrag.lo, nestDrag.hi]){
     if(Math.abs(x-target)<SNAP && target>=nestDrag.lo-0.1 && target<=nestDrag.hi+0.1){ x=target; break; }
   }
-  if(current?.bd.placed.length===3)return;
+  if(!usesPaperStock()&&current?.bd.placed.length===3)return;
   state.nestX[current?current.q.id:nestDrag.id]=Math.round(x);
   state.warned=false;
   refresh();
@@ -3029,7 +3121,7 @@ function drawSheet(){
       <span><i style="--swatch:${OFFCUT}"></i>切り落とす部分・余り</span>
       <span><i style="--swatch:${FACTORY_EDGE}"></i>そのまま使う材料端</span>
       <span><i style="--swatch:#ce847a"></i>切りしろ ${state.gap} mm</span></span>`
-    +'<b>単位 mm</b><br>「左から」「右から」が示す材料端にメジャーの0を当てたまま、それぞれの位置に印を付けます。3枚取る材料は左から2枚、右から1枚です。'
+    +'<b>単位 mm</b><br>「左から」「右から」が示す材料端にメジャーの0を当てたまま、それぞれの位置に印を付けます。'
     +'けがきは<b>仕上がり線</b>と<b>切断線</b>の2本を引きましょう。'
     +(ps.some(hasCornerMarks)?'<br>'+cornerMarkNote():'')
     +(WORKS[state.work].original?'<br>'+processNotes(ps).map(esc).join('<br>'):'')
@@ -3755,7 +3847,7 @@ function showHint(){
       ? `<b>${REF_KINDS[rf.kind].label}をつかんでいます</b>：そのままドラッグ＝置く面の上を前後左右に動く／`
         +'<b>Shiftキーを押しながらドラッグ＝上下</b>（棚の上に持ち上げられます。置く面より下には行きません）／'
         +'矢印キーで5mm・Shift＋↑↓で上下／空白をクリックで手を離す'
-      : '空白をドラッグ＝回して見る（下からも見られます）／板をクリック＝選ぶ／'
+      : '空白をドラッグ＝回して見る／板をクリック＝選ぶ／2本指のピンチ＝拡大・縮小／'
         +'入れた物はドラッグでそのまま動かせます（Shiftを押しながらで上下）'
         +(holeCount()?'／<b>玉をドラッグ＝穴の位置を動かす</b>':'');
 }
@@ -3894,13 +3986,27 @@ function miniDraw(cv,key){
     g.strokeStyle='#7b5c33'; g.lineWidth=.7; g.strokeRect(x+.35,y+.35,pw,ph);
   }
 }
+function drawWorkThumbnails(region){
+  region.querySelectorAll('[data-mini]').forEach(canvas=>
+    requestAnimationFrame(()=>miniDraw(canvas,canvas.dataset.mini)));
+}
+function toggleOriginalWorks(button){
+  const region=$(button.getAttribute('aria-controls'));
+  region.hidden=!region.hidden;
+  button.setAttribute('aria-expanded',String(!region.hidden));
+  if(!region.hidden)drawWorkThumbnails(region);
+}
+$('moreWorks').onclick=()=>toggleOriginalWorks($('moreWorks'));
 function buildCards(){
   const box=$('cards'); box.innerHTML='';
+  const originals=$('originalCards'); originals.innerHTML=''; originals.hidden=true;
+  $('moreWorks').setAttribute('aria-expanded','false');
   const rec=new Map((state.reco||[]).map(r=>[r.key,r]));
+  const recommendedCount=[...rec.keys()].filter(key=>!WORKS[key].original).length;
   const head=$('recoHead');
-  head.innerHTML = rec.size
+  head.innerHTML = recommendedCount
     ? `<div class="reco">▼ そうだんの結果（${state.quiz&&state.quiz.code||''}タイプ）から、`
-      +`あなたに向いていそうな${rec.size}つ。<b>ほかを選んでもかまいません。</b></div>`
+      +`あなたに向いていそうな${recommendedCount}つ。<b>ほかを選んでもかまいません。</b></div>`
     : '';
   const order=[...Object.keys(WORKS)].sort((a,b)=>
     (rec.has(b)?1:0)-(rec.has(a)?1:0));
@@ -3910,20 +4016,20 @@ function buildCards(){
     if(rec.has(key))c.dataset.level=rec.get(key).level;
     c.innerHTML=`${rec.has(key)?'<b>'+esc(rec.get(key).label||'おすすめ')+'</b>':''}<div class="t"><span class="nm">${W.name}</span>
         <span class="st">${STAR(L.stars)}</span></div>
-      <canvas></canvas>
+      <canvas data-mini="${key}"></canvas>
       ${rec.has(key)?`<div class="rwhy">${esc(rec.get(key).why.slice(0,2).join('／'))}</div>`:''}
       <div class="why">${L.why.slice(0,2).join('／')}${L.why.length>2?'　他':''}</div>
       <div class="mm">${outer(key,true).W}×${outer(key,true).D}×${outer(key,true).H}mm<br>
         部品${L.pieces}点・切る${L.cuts}回・釘約${L.nails}本<br>
         <span style="color:#8a5a2b">${W.original?'近藤オリジナル ／ '+(key==='K'?'糸のこで段付き加工':'縦びきなし・耐荷重未確認'):'説明書の難易度は'+'★'.repeat(W.manual)}</span></div>`;
     c.onclick=()=>selectWithGap(key);
-    box.appendChild(c);
-    requestAnimationFrame(()=>miniDraw(c.querySelector('canvas'),key));
+    (W.original?originals:box).appendChild(c);
   }
+  drawWorkThumbnails(box);
 }
 let savedDesign=null;
 function designFingerprint(){
-  return JSON.stringify([state.gap,state.kSplit,state.bookend,state.work,state.dims,state.corner,state.cornerBoth,state.off,state.nestX,state.nestBoard,state.flip,
+  return JSON.stringify([state.gap,state.kSplit,state.bookend,state.work,state.dims,state.corner,state.cornerBoth,state.off,state.nestX,state.nestBoard,state.flip,state.paperStock,
     state.hole,state.handle,state.handleY,state.comment,state.who,state.refs,state.scene]);
 }
 function hasUnsavedChanges(){return savedDesign!==null&&savedDesign!==designFingerprint();}
@@ -3939,10 +4045,16 @@ function selectWithGap(key){
   guardUnsaved(()=>{
     const previous=state.gap,previousSplit=state.kSplit;
     let fits;
-    try{state.gap=10;state.kSplit=false;fits=!nest(WORKS[key].make(defDims(key)),false).left.length;}
+    try{
+      state.gap=10;state.kSplit=false;
+      const layout=nest(WORKS[key].make(defDims(key)),false,Object.hasOwn(PAPER_STOCK,key)?key:null);
+      fits=WORKS[key].original?!layout.left.length:layout.paper;
+    }
     finally{state.gap=previous;state.kSplit=previousSplit;}
     const dialog=$('gapDialog');
-    $('gapReason').textContent=fits?'この作品では、どちらも選べます。':'この作品の初期寸法は10 mmでは材料に収まりません。';
+    $('gapReason').textContent=fits?'この作品では、どちらも選べます。'
+      :WORKS[key].original?'この作品の初期寸法は10 mmでは材料に収まりません。'
+      :'この作品の説明書どおりの配置では、10 mmの切りしろを確保できません。';
     $('gap10').disabled=!fits;
     for(const gap of [5,10])$('gap'+gap).onclick=()=>{dialog.close();chooseWork(key,true,gap);};
     $('gapBack').onclick=()=>dialog.close();
@@ -3954,7 +4066,7 @@ function chooseWork(key,discard=false,gap=5){
   designReadId++;designReading=false;
   clearLearningCue();$('learningStatus').textContent='板を選ぶと、3Dと材料取り図で同じ板を確認できます。';
   nestMessage='';
-  state.gap=gap;state.kSplit=false;state.bookend=false;state.work=key; state.corner=null; state.cornerBoth=false; state.off={}; state.nestX={}; state.nestBoard={}; state.flip={};
+  state.gap=gap;state.kSplit=false;state.bookend=false;state.work=key; state.corner=null; state.cornerBoth=key==='G'; state.off={}; state.nestX={}; state.nestBoard={}; state.flip={}; state.paperStock=true;
   state.hole=null; state.handle=false; state.handleY=40;
   state.dimStep5=true; state.dims={}; state.comment=''; state.warned=false; dimKey=null; dimDrag=null;
   $('quiz').hidden=$('draw').hidden=$('view').hidden=$('sheet').hidden=true;
@@ -4005,7 +4117,7 @@ function buildAllSTL(divisor,keys='ABCDEFGHIJKL'){
   const saved={...state},oldLabels=LBL,oldKey=LBLKEY,models=[];
   try{
     for(const key of keys){
-      Object.assign(state,{work:key,dims:{},corner:null,cornerBoth:false,off:{},nestX:{},nestBoard:{},flip:{},hole:null,handle:false});LBLKEY='';
+      Object.assign(state,{work:key,dims:{},corner:null,cornerBoth:key==='G',off:{},nestX:{},nestBoard:{},flip:{},paperStock:true,hole:null,handle:false});LBLKEY='';
       const data=buildSTL(divisor),v=new DataView(data),count=v.getUint32(80,true),lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
       for(let n=0;n<count;n++)for(let j=0;j<3;j++)for(let a=0;a<2;a++){
         const x=v.getFloat32(84+n*50+12+j*12+a*4,true);lo[a]=Math.min(lo[a],x);hi[a]=Math.max(hi[a],x);
@@ -4081,7 +4193,7 @@ $('stlForm').onsubmit=async e=>{
 };
 function saveFile(){
   const d=JSON.stringify({version:13,work:state.work,corner:state.corner,cornerBoth:state.cornerBoth,
-    off:state.off,nestX:state.nestX,nestBoard:state.nestBoard,flip:state.flip,
+    off:state.off,nestX:state.nestX,nestBoard:state.nestBoard,flip:state.flip,paperStock:state.paperStock,
     gap:state.gap,kSplit:state.kSplit,bookend:state.bookend,dimStep5:state.dimStep5,dims:state.dims,comment:state.comment,who:state.who,scene:state.scene,
     quiz:state.quiz,reco:state.reco,
     hole:state.hole,handle:state.handle,handleY:state.handleY,
@@ -4142,15 +4254,17 @@ function goScreen(k,skipCheck){
   stepBar($('mSteps'),k);
 }
 function openDraw(){ goScreen('draw'); }
-/* 材料の右はしがあいたままなら、けがきへ行く前に一度立ち止まらせる */
-function endsUnused(){
-  const {boards}=nest(parts()), bad=[];
-  for(const b of boards){
-    if(!b.placed.length) continue;
-    const last=b.placed[b.placed.length-1];
-    if(last.x+last.len < b.w-0.5) bad.push({id:b.id,rest:Number(mm(b.w-(last.x+last.len)))});
+/* 説明書で使う材料端があいたら、けがきへ進む前に知らせる。 */
+function endsUnused(boards=nest(parts()).boards){
+  const plan=usesPaperStock()?PAPER_STOCK[state.work]:null, unused=[];
+  for(const [i,b] of boards.entries()){
+    if(!b.placed.length)continue;
+    const first=b.placed[0],last=b.placed.at(-1);
+    const left=first.x,right=b.w-last.x-last.len;
+    if(plan&&left>0.5&&(plan[i][1].length||right>0.5))unused.push({id:b.id,side:'左',rest:mm(left)});
+    if((!plan||plan[i][1].length)&&right>0.5)unused.push({id:b.id,side:'右',rest:mm(right)});
   }
-  return bad;
+  return unused;
 }
 function askModal(ttl,body,yes,no,onYes,onNo){
   $('mTtl').textContent=ttl; $('mBody').innerHTML=body;
@@ -4178,12 +4292,11 @@ function askComment(next){
   };
 }
 function endsDialog(bad,onYes){
-  askModal('ちょっと待って！　材料の右はしが余っています',
-    `<p>いま <b>材料${bad.map(b=>b.id).join('・')}</b> の右はしが `
-    +`${bad.map(b=>b.rest+'mm').join('・')} 余ったままです。</p>`
+  askModal('ちょっと待って！　材料の端が余っています',
+    `<p>${bad.map(b=>`<b>材料${b.id}の${b.side}端</b>が ${b.rest} mm`).join('、')} 余ったままです。</p>`
     +'<p>材料の両はしは<b>製材所がまっすぐ切った面</b>で、のこぎりで切った面よりずっと直角が正確です。'
     +'そこを使わずに余らせてしまうと、<b>せっかくのきれいな面を捨てる</b>ことになります。</p>'
-    +'<p>材料取り図で部品を右はしまでドラッグすると、パチッと止まります。'
+    +'<p>材料取り図で部品を余っている端までドラッグすると、パチッと止まります。'
     +'そのあと「きれいな面」で、どちらの端に持っていくかを決められます。</p>',
     'このまま進む','材料取り図で直す', onYes, ()=>goScreen('main',true));
 }
@@ -4212,7 +4325,7 @@ function validateDesign(d){
   const finite=x=>typeof x==='number'&&Number.isFinite(x);
   if(!object(d)||!Object.hasOwn(WORKS,d.work)) throw new Error('作品番号が不正です');
   if(d.gap!==undefined&&![5,10].includes(d.gap))throw new Error('切りしろは5mmまたは10mmです');
-  for(const key of ['kSplit','bookend'])if(d[key]!==undefined&&typeof d[key]!=='boolean')throw new Error('端材設定が不正です');
+  for(const key of ['kSplit','bookend','paperStock'])if(d[key]!==undefined&&typeof d[key]!=='boolean')throw new Error('材料取り設定が不正です');
   if(d.version!==undefined&&(!Number.isInteger(d.version)||d.version>13||d.version<1)) throw new Error('未対応の保存形式です');
   for(const key of ['dims','corners','off','nestX','nestBoard','flip'])
     if(d[key]!==undefined&&!object(d[key])) throw new Error(key+'の形式が不正です');
@@ -4255,7 +4368,7 @@ $('openFile').onchange=e=>{
     const previous=JSON.parse(JSON.stringify(state)); try{
       const d=validateDesign(JSON.parse(r.result));
       state.work=d.work; state.corner=readWorkCorner(d); state.cornerBoth=d.cornerBoth===true; state.off=d.off||{};
-      state.nestX=d.nestX||{}; state.nestBoard=d.nestBoard||{}; state.flip=d.flip||{};
+      state.nestX=d.nestX||{}; state.nestBoard=d.nestBoard||{}; state.flip=d.flip||{}; state.paperStock=d.paperStock===true;
       state.hole=d.hole||null; state.handle=!!d.handle; state.handleY=d.handleY??40;
       state.gap=d.gap===10?10:5;state.kSplit=d.work==="K"&&d.kSplit===true;state.bookend=state.kSplit&&d.bookend===true;state.dimStep5=d.dimStep5!==false; state.dims=d.dims||{}; state.comment=d.comment||''; state.who=d.who||'';
       state.scene=SCENES[d.scene]?d.scene:'desk';
@@ -5007,27 +5120,33 @@ function drawQuizResult(){
   let h=`<div class="qprog">そうだんの けっか</div>
    <div class="qcodeout">あなたは <b>${state.quiz.code}</b> タイプでした
      <span>この番号をひかえておくと、次に開いたとき すぐ同じ結果が出せます</span></div>
-   <p class="qlead"><b>${r.purpose.name}</b>を選んだあなたへ。全12作品のどれでも選べます。色のついた枠には、そうだんの理由を書いています。
+   <p class="qlead"><b>${r.purpose.name}</b>を選んだあなたへ。教材の作品例A〜Jから選べます。色のついた枠には、そうだんの理由を書いています。
      自分の持ち物が収まるかは、大きさを測って②3Dで確かめましょう。</p>
-   <div class="qcards">`;
+   <div class="qcards" id="quizCards">`;
+  let originals='';
   for(const x of [...highlighted,...others]){
     const W=WORKS[x.key], d=outer(x.key,true);
-    h+=`<div class="qcard"${x.level?` data-level="${x.level}"`:''}>${x.label?`<b>${x.label}</b>`:''}<div class="t">${W.name}
+    const card=`<div class="qcard"${x.level?` data-level="${x.level}"`:''}>${x.label?`<b>${x.label}</b>`:''}<div class="t">${W.name}
       <span class="st">${STAR(workload(x.key).stars)}</span></div>
       <canvas data-mini="${x.key}"></canvas>
       <div class="mm">${d.W}×${d.D}×${d.H}mm</div>
       <ul>${x.why.slice(0,3).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
       <button data-go="${x.key}">この作品でつくる</button></div>`;
+    if(W.original)originals+=card;
+    else h+=card;
   }
-  h+=`</div><div class="qrow"><button id="qAgain">もう一度 そうだんする</button>
+  h+=`</div>
+    <button class="more-works" id="quizMoreWorks" type="button" aria-controls="quizOriginalCards" aria-expanded="false">10作品以外の作例も見たい。</button>
+    <div class="qcards" id="quizOriginalCards" hidden>${originals}</div>
+    <div class="qrow"><button id="qAgain">もう一度 そうだんする</button>
     <span class="grow"></span></div>
     <p class="note">${r.anyPlace
       ? '置き場所は 決めていないということなので、ひとまず「自分のつくえの上」で見えるようにしました。'
       : `置き場所は「${SCENES[r.place].label}」にしておきました。`}あとから変えられます。</p>`;
   box.innerHTML=h;
   box.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ selectWithGap(b.dataset.go); });
-  box.querySelectorAll('[data-mini]').forEach(c=>
-    requestAnimationFrame(()=>miniDraw(c,c.dataset.mini)));
+  drawWorkThumbnails($('quizCards'));
+  $('quizMoreWorks').onclick=()=>toggleOriginalWorks($('quizMoreWorks'));
   $('qAgain').onclick=()=>startQuiz();
 }
 

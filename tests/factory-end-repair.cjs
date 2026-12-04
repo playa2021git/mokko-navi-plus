@@ -29,7 +29,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),assert=req
   await page.evaluate(()=>chooseWork('A',true));await page.locator('#openFile').setInputFiles(saved);await page.waitForFunction(()=>!designReading&&state.work==='D');
   assert(await page.evaluate(()=>endReport(parts()).some(r=>r.id==='dv'&&r.where==='下'&&r.ok)),'factory-end mapping restored from JSON');
   // Existing ground-contact shortcut remains present for a side board.
-  await page.evaluate(()=>{chooseWork('A',true);state.corner={...none};trySetDim('H',290,true);state.nestX.R=600-290;state.showEnds=true;refresh();});
+  await page.evaluate(()=>{chooseWork('A',true);state.corner={...none};trySetDim('H',290,true);state.nestX.R=600-290;state.flip.R=false;state.showEnds=true;refresh();});
   assert(await page.locator('[data-floor-flip="R"]').isVisible());await page.locator('[data-floor-flip="R"]').click();
   assert(await page.evaluate(()=>endReport(parts()).some(r=>r.id==='R'&&r.where==='下'&&r.ok)));
   assert.deepEqual(errors,[]);console.log('PASS D 254/175/95: real material drag, raised-divider repair in warning/layout/right controls, unchanged geometry/nails/STL/layout, JSON restore; ground shortcut retained');

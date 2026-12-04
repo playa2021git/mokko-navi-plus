@@ -22,6 +22,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   }
  });
  await page.evaluate(()=>{state.quiz={ans:[1,1,1,1,3,3],done:true,code:'111133'};goScreen('quiz')});
+ assert.equal(await page.locator('#quizCards [data-go]').count(),10);
+ assert(!(await page.locator('[data-go="K"]').isVisible()));
+ assert(!(await page.locator('[data-go="L"]').isVisible()));
+ await page.locator('#quizMoreWorks').click();
  for(const key of 'ABCDEFGHIJKL'){
  const actual=await page.locator('.qcard').filter({has:page.locator('[data-go="'+key+'"]')}).locator('.mm').innerText();
  const expected=await page.evaluate(k=>{const o=outer(k,true);return [o.W,o.D,o.H].join('×')+'mm'},key);

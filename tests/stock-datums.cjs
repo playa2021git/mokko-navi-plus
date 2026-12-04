@@ -11,20 +11,21 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    const same=(a,b)=>Math.abs(a-b)<1e-6;
    const labels=lines=>lines.map(l=>(l.origin?'右から ':'左から ')+mm(l.distance)+' mm');
    let boardsChecked=0,threePieceRows=0;
-   function checkBoard(b,gap){
+   function checkBoard(b,gap,fixedThree=false){
     const lines=stockMeasureLines(b);
-    if(b.placed.length===3){
+    if(b.placed.length===3)threePieceRows++;
+    if(fixedThree&&b.placed.length===3){
      const [a,c,d]=b.placed;
      if(a.x!==0||!same(c.x,a.len+gap)||!same(d.x+d.len,b.w))throw Error('three-piece placement');
      if(lines.length!==4||lines.filter(l=>l.origin!==0).length!==1)throw Error('three-piece datums');
-     threePieceRows++;
     }
     if(lines.some(l=>l.mark<=0||l.mark>=b.w||l.distance!==Math.abs(l.origin-l.mark)))throw Error('invalid measurement');
     for(const [i,p] of b.placed.entries()){
      if(i&&p.x<b.placed[i-1].x+b.placed[i-1].len+gap-1e-6)throw Error('kerf overlap');
      for(const mark of [p.x,p.x+p.len]){
       if(same(mark,0)||same(mark,b.w))continue;
-      if(!lines.some(l=>same(l.mark,mark)&&l.origin===(p.endE?b.w:0)))throw Error('missing finish line');
+      const fromRight=p.endE||(p.fromRight&&!p.endS);
+      if(!lines.some(l=>same(l.mark,mark)&&l.origin===(fromRight?b.w:0)))throw Error('missing finish line');
      }
     }
     boardsChecked++;
@@ -76,15 +77,20 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 
    // The uploaded example had four finish lines, including two sides of a 10 mm kerf.
    chooseWork('I',true,10);
+   state.paperStock=false;
    state.dims={H:230};
    state.nestBoard={bo:'A',L:'A',R:'B',dv:'B',sh:'B',b1:'C',b2:'C'};
    state.nestX={bo:0,L:370,R:0,dv:240,sh:468};
    const ps=parts(),sample=nest(ps).boards.find(b=>b.id==='B');
-   checkBoard(sample,10);
+   checkBoard(sample,10,true);
    checkViews(ps);
-   return {worksChecked,boardsChecked,threePieceRows,sample:labels(stockMeasureLines(sample))};
+   const legacySample=labels(stockMeasureLines(sample));
+   chooseWork('F',true);
+   const paired=labels(stockMeasureLines(nest(parts()).boards[1]));
+   return {worksChecked,boardsChecked,threePieceRows,sample:legacySample,paired};
   });
   assert.deepEqual(summary.sample,['左から 230 mm','左から 240 mm','左から 458 mm','右から 125 mm']);
+  assert.deepEqual(summary.paired,['左から 138 mm','左から 143 mm','左から 293 mm','右から 138 mm','右から 143 mm','右から 293 mm']);
   assert(summary.worksChecked>=12);
   assert(summary.threePieceRows>10);
   assert.deepEqual(errors,[]);

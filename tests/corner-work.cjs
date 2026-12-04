@@ -124,9 +124,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     assert.equal(await page.locator('#workCornerBoth').count(),0);
     await page.evaluate(()=>chooseWork('G',true));
     const both=page.locator('#workCornerBoth');
-    assert(!await both.isChecked());
-    const defaultSTL=await page.evaluate(()=>Array.from(new Uint8Array(buildSTL(5))));
-    await both.check();
+    assert(await both.isChecked(),'G follows the paper plan with both top corners rounded');
     const doubleSTL=await page.evaluate(()=>{
       const ps=parts();
       if(ps.some(p=>cornerMarks(p).length!==(cornerTarget(p)?2:0)))throw Error('G corner targets');
@@ -134,7 +132,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
       if(blockingIssues(ps).length)throw Error('R30 should fit default G joints');
       return Array.from(new Uint8Array(buildSTL(5)));
     });
-    assert.notDeepEqual(doubleSTL,defaultSTL);
+    await both.uncheck();
+    assert.notDeepEqual(doubleSTL,await page.evaluate(()=>Array.from(new Uint8Array(buildSTL(5)))));
+    await both.check();
     await type.selectOption('chamfer');
     const diagrams=await page.evaluate(()=>{
       const ps=parts(),dom=document.createElement('div');
