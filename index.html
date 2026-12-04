@@ -257,6 +257,8 @@ svg.a4{width:min(820px,100%);height:auto;flex-shrink:0;display:block;background:
 .dfoot{flex:0 0 auto;padding:7px 14px;font-size:11.5px;color:var(--sub);line-height:1.6;
   border-top:1px solid var(--line);background:var(--panel)}
 .dfoot b{color:var(--ink)}
+.teacher-finish{margin-top:4px;padding:4px 8px;border-left:5px solid var(--teacher-finish);
+  background:#fff6cd;color:var(--ink)}
 #picker{position:fixed;inset:42px 0 0;background:var(--bg);z-index:20;
   display:flex;flex-direction:column;padding:14px 18px;overflow:auto}
 #picker h3{margin:0;font-size:17px;letter-spacing:.04em}
@@ -1224,9 +1226,9 @@ function supportedEnd(p,sign,ps){
   }
   return false;
 }
-function factoryEnds(ps){
+function factoryEnds(ps,boards=nest(ps).boards){
   const m=new Map();
-  for(const bd of nest(ps).boards) for(const q of bd.placed){
+  for(const bd of boards) for(const q of bd.placed){
     let e={s:!!q.endS, e:!!q.endE};
     if(stockFlip(q) && (e.s!==e.e)) e={s:e.e, e:e.s};
     if(q.process){
@@ -2483,6 +2485,39 @@ function stockDiagramPoint(p,q,x,y,sx,sy){
     return [x+a*sx,y+b*sy];
   };
 }
+// 接合する木口のうち、材料端をそのまま使えない面をけがき図に写す。
+function stockFinishMarks(ps,boards){
+  const factory=factoryEnds(ps,boards),needed=new Map(),marks=new Map();
+  for(const jt of joints(ps)){
+    const a=ps[jt.a],b=ps[jt.b];
+    if(!jointSupported(a,jt)||!jointSupported(b,jt))continue;
+    for(const [p,sign] of [[a,jt.dir],[b,-jt.dir]]){
+      const {ax,s}=endAxis(p),end=sign===s?'s':'e';
+      const ends=factory.get(p.id);
+      if(ax!==jt.k||!ends||ends[end])continue;
+      if(!needed.has(p.id))needed.set(p.id,new Set());
+      needed.get(p.id).add(end);
+    }
+  }
+  for(const board of boards)for(const q of board.placed){
+    const lines=[];
+    for(const p of stockMembers(ps,q)){
+      const ends=needed.get(p.id);
+      if(!ends)continue;
+      const axis=lenAxis(p)==='h'?1:0,outline=partOutline(p);
+      for(const end of ends){
+        const edge=end==='s'?0:cutLen(p);
+        for(const [i,point] of outline.entries()){
+          const next=outline[(i+1)%outline.length];
+          if(Math.abs(point[axis]-edge)>1e-6||Math.abs(next[axis]-edge)>1e-6||Math.abs(point[1-axis]-next[1-axis])<1e-6)continue;
+          lines.push({id:p.id,points:[point,next].map(pt=>stockPoint(p,q,...pt))});
+        }
+      }
+    }
+    if(lines.length)marks.set(q.id,lines);
+  }
+  return marks;
+}
 function stockCornerOutline(ps,q,x,y,sx,sy){
   const part=stockMembers(ps,q).find(hasCornerMarks);
   if(!part)return null;
@@ -2490,6 +2525,8 @@ function stockCornerOutline(ps,q,x,y,sx,sy){
   return partOutline(part,24).map(pt=>point(...pt));
 }
 const DRAW_INK='#20262d', FINISHED_BOARD='#ffffff', OFFCUT='#c7cdd4', FACTORY_EDGE='#00864b';
+const TEACHER_FINISH='#ffda32', TEACHER_FINISH_LABEL='黄色の切断面は先生仕上げ';
+const TEACHER_FINISH_NOTE='のこぎりで切るときは仕上がり線を残し、切ったあと先生に丸のこ盤で整えてもらいましょう。';
 function arrowPoints(tip,dx,dy,length){
   const [x,y]=tip, width=length*.5;
   return [[x-dx*length-dy*width,y-dy*length+dx*width],tip,[x-dx*length+dy*width,y-dy*length-dx*width]];
@@ -2692,15 +2729,23 @@ function sharedBlankSvg(ps,q,x,y,sx,sy,wood){
 }
 function manufacturingSheet(ps){
   const {boards}=nest(ps);
+  const marks=stockFinishMarks(ps,boards);
   const sx=.28,sy=sx,ox=22,u=.28;
   const title=WORKS[state.work].name+'　3枚の材料・追加加工';
   const sub='単位 mm ／ 木目＝仕上がり ／ 灰＝切り落とす部分・余り ／ 緑＝材料端 ／ 赤＝切りしろ';
-  const makePage=body=>sheetSvg(title,sub,body);
-  let pages='',body='',oy=40;
+  const notice=marks.size?`<g>
+    <rect x="12" y="24" width="186" height="10" rx="1" fill="#fff6cd"/>
+    <path d="M13.5 25v8" stroke="${TEACHER_FINISH}" stroke-width="1.5"/>
+    <text x="16" y="28" fill="${DRAW_INK}" font-size="3.3" font-weight="700">${TEACHER_FINISH_LABEL}</text>
+    <text x="16" y="32" fill="${DRAW_INK}" font-size="3.3">${TEACHER_FINISH_NOTE}</text>
+  </g>`:'';
+  const makePage=body=>sheetSvg(title,sub,notice+body);
+  const firstRow=notice?48:40;
+  let pages='',body='',oy=firstRow;
   for(const b of boards){
     const bh=b.h*sy,bw=b.w*sx,margin=stockCornerBottomMargin(b,ps,u),lines=stockMeasureLines(b);
     const depth=bh+margin+stockDimensionDepth(lines,u);
-    if(oy+depth>274){pages+=makePage(body);body='';oy=40;}
+    if(oy+depth>274){pages+=makePage(body);body='';oy=firstRow;}
     const id='material-wood-'+state.work+'-'+b.id,wood=`url(#${id})`;
     body+=`<defs>${laminateSvgPattern(id,ox,oy,sx,sy)}</defs>`;
     body+=`<text x="${ox}" y="${oy-10}" font-size="3.8" font-weight="600">材料${b.id}　12×${b.h}×${b.w} mm</text>`;
@@ -2721,6 +2766,13 @@ function manufacturingSheet(ps){
       const before=Math.min(state.gap,q.x)*sx,after=Math.min(state.gap,b.w-q.x-q.len)*sx;
       if(!q.endS)body+=`<rect x="${x-before}" y="${oy}" width="${before}" height="${bh}" fill="#ce847a"/>`;
       if(!q.endE)body+=`<rect x="${x+w}" y="${oy}" width="${after}" height="${bh}" fill="#ce847a"/>`;
+      for(const mark of marks.get(q.id)||[]){
+        const points=svgPoints(mark.points.map(([a,b])=>[x+a*sx,oy+b*sy]));
+        body+=`<g data-teacher-finish="${esc(mark.id)}" fill="none">
+          <polyline points="${points}" stroke="${TEACHER_FINISH}" stroke-width="1.6"/>
+          <polyline points="${points}" stroke="${DRAW_INK}" stroke-width=".35" stroke-dasharray="1.3 .95"/>
+        </g>`;
+      }
     }
     body+=`<rect x="${ox}" y="${oy}" width="${bw}" height="${bh}" fill="none" stroke="${DRAW_INK}" stroke-width=".3"/>`;
     body+=stockDimensions(b,ox,oy,sx,sy,u,margin,lines).map(d=>diagramDimensionSvg(d,u)).join('');
@@ -3112,6 +3164,7 @@ function drawSheet(){
   if($('draw').hidden) return;
   const ps=parts(), {boards}=nest(ps);
   const zoom=state.drawZoom, list=zoom?boards.filter(b=>b.id===zoom):boards;
+  const marks=stockFinishMarks(ps,boards),hasFinish=list.some(b=>b.placed.some(q=>marks.has(q.id)));
   $('dNail').className=state.showNails?'on':'';
   $('dsub').innerHTML = (zoom ? `材料${zoom}を大きく表示中` : '板をクリックすると大きくなります')
     + (isOriginal()?' ／ <b style="color:#b8761c">あなたのオリジナル寸法です（説明書の数字とはちがいます）</b>':'');
@@ -3128,7 +3181,8 @@ function drawSheet(){
     +(isOriginal()&&state.comment
       ? `<br><span style="color:#b8761c">あなたのオリジナル寸法の理由：${
           state.comment.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</span>`
-      : '');
+      : '')
+    +(hasFinish?`<div class="teacher-finish" style="--teacher-finish:${TEACHER_FINISH}"><b>${TEACHER_FINISH_LABEL}</b>　${TEACHER_FINISH_NOTE}</div>`:'');
   if(state.work==='K'&&state.kSplit&&state.bookend){
     const h=dimsOf().H,start=h+KERF,core=600-2*start,len=(core-state.gap)/2;
     $('dfoot').innerHTML+=`<details open><summary>中央の端材で作るL形本立て</summary>
@@ -3243,6 +3297,13 @@ function drawSheet(){
       drawSharedBlank(g,ps,q,x,oy,sc,sc,state.showNails);
       for(const part of stockMembers(ps,q))
         drawCornerMarks(g,part,stockDiagramPoint(part,q,x,oy,sc,sc),{blank:true});
+      for(const mark of marks.get(q.id)||[]){
+        g.save();
+        canvasPath(g,mark.points.map(([a,b])=>[x+a*sc,oy+b*sc]));
+        g.strokeStyle=TEACHER_FINISH;g.lineWidth=6;g.stroke();
+        g.strokeStyle=DRAW_INK;g.lineWidth=1;g.setLineDash([4,3]);g.stroke();
+        g.restore();
+      }
     }
     g.strokeStyle=DRAW_INK;g.lineWidth=1;g.strokeRect(ox,oy,bw,bh);
     for(const d of stockDimensions(b,ox,oy,sc,sc,1,margin))drawDiagramDimension(g,d);

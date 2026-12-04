@@ -87,6 +87,37 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    const legacySample=labels(stockMeasureLines(sample));
    chooseWork('F',true);
    const paired=labels(stockMeasureLines(nest(parts()).boards[1]));
+
+   function checkFinishMarks(expected){
+    const print=document.createElement('div');
+    print.innerHTML=manufacturingSheet(parts());
+    const printed=[...print.querySelectorAll('[data-teacher-finish]')].map(mark=>{
+     const x=Number(mark.querySelector('polyline').getAttribute('points').split(',')[0]);
+     return [mark.dataset.teacherFinish,Math.round((x-22)/.28)];
+    });
+    if(JSON.stringify(printed)!==JSON.stringify(expected))throw Error('wrong teacher-finish lines: '+JSON.stringify(printed));
+    const stroke=CanvasRenderingContext2D.prototype.stroke;
+    let count=0;
+    CanvasRenderingContext2D.prototype.stroke=function(...args){
+     if(this.canvas.id==='drawCv'&&this.strokeStyle==='#ffda32')count++;
+     return stroke.apply(this,args);
+    };
+    try{
+     goScreen('draw',true);
+     drawSheet();
+    }finally{CanvasRenderingContext2D.prototype.stroke=stroke;}
+    if(count!==printed.length)throw Error('teacher-finish lines differ between screen and print');
+    if(!print.textContent.includes('先生に丸のこ盤')||!$('dfoot').textContent.includes('先生に丸のこ盤'))
+     throw Error('missing teacher-finish instructions');
+   }
+   chooseWork('A',true);
+   checkFinishMarks([['bo',260],['sh',260]]);
+   state.drawZoom='C';drawSheet();
+   if($('dfoot').querySelector('.teacher-finish'))throw Error('finish instructions shown on stock without marked cuts');
+   state.nestX.bo=10;
+   checkFinishMarks([['bo',10],['bo',270],['sh',260]]);
+   chooseWork('D',true);
+   checkFinishMarks([['bo',230],['dv',235],['sh',370]]);
    return {worksChecked,boardsChecked,threePieceRows,sample:legacySample,paired};
   });
   assert.deepEqual(summary.sample,['左から 230 mm','左から 240 mm','左から 458 mm','右から 125 mm']);
@@ -94,6 +125,6 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert(summary.worksChecked>=12);
   assert(summary.threePieceRows>10);
   assert.deepEqual(errors,[]);
-  console.log('PASS stock datums and screen/print agreement',summary);
+  console.log('PASS stock datums and teacher-finish lines on screen and print',summary);
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
