@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>木工製作ナビ＋ v3.0</title>
+<title>木工製作ナビ＋ V4.0</title>
 <style>
 :root{
   color-scheme:light;
@@ -45,8 +45,16 @@ header .stars{color:var(--accent);letter-spacing:.05em}
 header .spacer{margin-left:auto}
 
 /* ---------- 本体 3カラム ---------- */
-main{height:calc(100vh - 42px - 250px);min-height:260px;
-  display:grid;grid-template-columns:212px minmax(300px,1fr) 248px;grid-template-rows:minmax(0,1fr)}
+body{--size-panel-width:min(212px,25vw);--tools-panel-width:min(248px,27vw);--stock-panel-height:250px}
+body.hide-sizePanel{--size-panel-width:0px}
+body.hide-toolsPanel{--tools-panel-width:0px}
+body.hide-stockPanel,body.dim{--stock-panel-height:0px}
+main{height:calc(100vh - 42px - var(--stock-panel-height));min-height:260px;display:grid;
+  grid-template-columns:var(--size-panel-width) minmax(0,1fr) var(--tools-panel-width);grid-template-rows:minmax(0,1fr)}
+main>aside,main>#stage{grid-row:1}
+main>aside.l{grid-column:1}
+main>#stage{grid-column:2}
+main>aside.r{grid-column:3}
 aside{background:var(--panel);overflow-y:auto;padding:9px 10px}
 aside.l{border-right:1px solid var(--line)}
 aside.r{border-left:1px solid var(--line)}
@@ -76,6 +84,8 @@ h2{font-size:11px;letter-spacing:.08em;color:var(--sub);margin:0 0 6px;font-weig
 .viewbar{position:absolute;left:8px;top:8px;display:flex;gap:4px;flex-wrap:wrap;z-index:3}
 .viewbar button{padding:3px 8px;font-size:11.5px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .viewbar .vwrap{flex-basis:100%;height:0}
+.panel-switches{display:flex;flex-wrap:wrap;gap:4px;flex-basis:100%;margin-bottom:2px}
+.panel-switches button:disabled{opacity:.6;cursor:default}
 .hint{position:absolute;left:8px;bottom:8px;color:#48535e;font-size:11px;z-index:3;
   background:rgba(255,255,255,.88);padding:3px 8px;border-radius:4px}
 .hint b{color:#a8256f}
@@ -98,7 +108,7 @@ h2{font-size:11px;letter-spacing:.08em;color:var(--sub);margin:0 0 6px;font-weig
 .note{font-size:10.5px;color:var(--sub);margin:5px 0 0;line-height:1.45}
 
 /* ---------- 下段 ---------- */
-.bottom{height:250px;border-top:1px solid var(--line);background:var(--panel);
+.bottom{height:var(--stock-panel-height);border-top:1px solid var(--line);background:var(--panel);
   display:grid;grid-template-columns:1fr 300px;grid-template-rows:minmax(0,1fr);overflow:hidden}
 .nest{padding:7px 10px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
 .nest .hd{display:flex;align-items:baseline;gap:8px}
@@ -282,15 +292,13 @@ svg.a4{width:min(820px,100%);height:auto;flex-shrink:0;display:block;background:
 #pClose{position:absolute;right:16px;top:14px}
 
 body.dim .bottom{display:none}
-body.dim main{height:calc(100vh - 42px)}
 
 @media (max-height:720px){
-  main{height:calc(100vh - 42px - 228px)}
-  .bottom{height:228px}
+  body:not(.hide-stockPanel):not(.dim){--stock-panel-height:228px}
   .card canvas{height:64px}
 }
 /* 学習の手がかり：操作直後に一度だけ。寸法や形状そのものは動かさない。 */
-.learning-status{position:absolute;top:92px;left:12px;right:12px;z-index:3;pointer-events:none;color:#245c89;font-size:11px}
+.learning-status{position:absolute;top:max(92px,calc(var(--viewbar-bottom,88px) + 8px));left:12px;right:12px;z-index:3;pointer-events:none;color:#245c89;font-size:11px}
 .learn-cue{outline:2px solid #2871a8;outline-offset:1px;animation:learn-emphasis .9s ease-out 1}
 @keyframes learn-emphasis{from{box-shadow:0 0 0 4px #2871a844}to{box-shadow:0 0 0 0 #2871a800}}
 .nail-trigger{cursor:pointer;outline:none}.nail-trigger:focus-visible{outline:1px solid #2871a8}
@@ -301,7 +309,7 @@ body.dim main{height:calc(100vh - 42px)}
 .measure-readout{font-size:12px;color:#245c89;padding:5px 12px;background:#f5f8fa;border-bottom:1px solid #d8e1e8}
 @media(prefers-reduced-motion:reduce){.learn-cue,.measure-cue path{animation:none!important}.acc>h2::before{transition:none}}
 @media print{.learning-status,.measure-readout,.measure-cue{display:none!important}.nail-trigger{outline:none!important}.learn-cue{animation:none!important;outline:none!important;box-shadow:none!important}}
-#studyPane{position:absolute;inset:0;z-index:3;background:#fffdf8;overflow:auto;padding:8px}
+#studyPane{position:absolute;inset:calc(var(--viewbar-bottom,88px) + 4px) 0 0;z-index:3;background:#fffdf8;overflow:auto;padding:8px}
 #studyPane figure{margin:0;padding:5px;border:1px solid #d8d0c2;display:flex;flex-direction:column;min-height:0}
 #studyPane figure svg{width:100%;flex:1;min-height:0}
 #studyGrid figure{user-select:none;min-width:0}
@@ -327,7 +335,7 @@ body.dim main{height:calc(100vh - 42px)}
 <body>
 
 <header>
-  <h1>木工製作ナビ＋<span class="ver">v3.0</span></h1>
+  <h1>木工製作ナビ＋<span class="ver">V4.0</span></h1>
   <span class="sub2">説明書ではわからないところを見て、材料の範囲内で自分なりにアレンジする</span>
   <span class="now" id="nowWork"></span>
   <button id="pick">作品を選ぶ</button>
@@ -355,7 +363,7 @@ body.dim main{height:calc(100vh - 42px)}
   </form>
 </dialog>
 <main>
-  <aside class="l">
+  <aside class="l" id="sizePanel">
     <section class="acc open"><h2>板の一覧（クリックで選ぶ）</h2>
       <div class="accb"><div class="plist" id="parts"></div><div class="part-removal" id="partRemoval"></div></div></section>
     <section class="acc open"><h2>大きさをかえる</h2>
@@ -364,6 +372,12 @@ body.dim main{height:calc(100vh - 42px)}
 
   <section id="stage">
     <div class="viewbar">
+      <div class="panel-switches" role="group" aria-label="表示するパネル">
+        <button type="button" data-panel="sizePanel" aria-controls="sizePanel" aria-pressed="true" class="on">左：板・寸法</button>
+        <button type="button" data-panel="toolsPanel" aria-controls="toolsPanel" aria-pressed="true" class="on">右：加工・収納物</button>
+        <button type="button" data-panel="stockPanel" aria-controls="stockPanel" aria-pressed="true" class="on">下：材料取り</button>
+        <button type="button" id="focus3d" aria-controls="sizePanel toolsPanel stockPanel">3Dのみ</button>
+      </div>
       <button data-v="iso">ななめ</button><button data-v="front">正面</button>
       <button data-v="side">横</button><button data-v="top">上</button>
       <button data-pan="-1" title="作品を画面の上に移動" aria-label="作品を画面の上に移動">↑</button><button data-pan="1" title="作品を画面の下に移動" aria-label="作品を画面の下に移動">↓</button>
@@ -384,7 +398,7 @@ body.dim main{height:calc(100vh - 42px)}
     <div class="hint" id="hint"></div>
   </section>
 
-  <aside class="r">
+  <aside class="r" id="toolsPanel">
     <section class="acc open"><h2>作品の角の加工</h2>
       <div class="accb"><div id="cbox"></div></div></section>
     <section class="acc"><h2>きれいな面（製材所の切り口）</h2>
@@ -398,7 +412,7 @@ body.dim main{height:calc(100vh - 42px)}
   </aside>
 </main>
 
-<div class="bottom">
+<div class="bottom" id="stockPanel">
   <div class="nest">
     <div class="hd"><h2 style="margin:0">材料取り（実物と同じ比率）</h2>
       <span id="nestNote" class="note" style="margin:0"></span></div>
@@ -1963,7 +1977,7 @@ if(HAS3D){
     /* 部屋を出しているときは、ぬる面積が一気に増える。画素を1倍にしてかせぐ */
     renderer.setPixelRatio(state.room?1:Math.min(devicePixelRatio||1,2));
     renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); markDirty(); };
-  window.addEventListener('resize',()=>{resize();drawNest();});
+  window.addEventListener('resize',()=>{resize();drawNest();drawDim();});
 
   /* 穴を Shape の穴（THREE.Path）にする */
   function holePath(hl){
@@ -4222,17 +4236,54 @@ $('nailBtn').onclick=()=>{ state.showNails=!state.showNails; refresh(); };
 $('nameBtn').onclick=()=>{ state.showNames=!state.showNames; refresh(); };
 $('endBtn').onclick =()=>{ state.showEnds =!state.showEnds;  refresh(); };
 const studyBar=document.querySelector('#stage .viewbar');
-new ResizeObserver(()=>{$('studyPane').style.top=(studyBar.offsetTop+studyBar.offsetHeight+4)+'px';}).observe(studyBar);
+new ResizeObserver(()=>stage.style.setProperty('--viewbar-bottom',(studyBar.offsetTop+studyBar.offsetHeight)+'px')).observe(studyBar);
 for(const id of ['fourViews','cutStudy','nailStudy']){
   $(id).onclick=()=>{const pane=$('studyPane');pane.dataset.mode=pane.dataset.mode===id?'':id;renderStudy(parts());pane.scrollTop=0;};
 }
 $('viewSizes').onclick=()=>{const b=$('viewSizes');b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));b.classList.toggle('on',b.getAttribute('aria-pressed')==='true');renderStudy(parts());};
-studyBar.addEventListener('click',e=>{if(e.target.closest('button,select')&&!['fourViews','viewSizes','cutStudy','nailStudy'].includes(e.target.id)){$('studyPane').dataset.mode='';renderStudy(parts());}},true);
+studyBar.addEventListener('click',e=>{
+  const control=e.target.closest('button,select');
+  if(control&&!control.closest('.panel-switches')&&!['fourViews','viewSizes','cutStudy','nailStudy'].includes(control.id)){
+    $('studyPane').dataset.mode='';renderStudy(parts());
+  }
+},true);
+const panelButtons=[...studyBar.querySelectorAll('[data-panel]')];
+function updatePanelControls(){
+  for(const button of panelButtons){
+    const panel=$(button.dataset.panel);
+    document.body.classList.toggle('hide-'+panel.id,panel.hidden);
+    const dimHidesStock=panel.id==='stockPanel'&&state.showDim;
+    const visible=!panel.hidden&&!dimHidesStock;
+    button.disabled=dimHidesStock;
+    button.title=dimHidesStock?'寸法図を閉じると材料取りを切り替えられます':'';
+    button.setAttribute('aria-pressed',String(visible));
+    button.classList.toggle('on',visible);
+  }
+  $('focus3d').textContent=panelButtons.every(button=>$(button.dataset.panel).hidden)?'すべて表示':'3Dのみ';
+}
+for(const button of panelButtons)button.onclick=()=>{
+  const panel=$(button.dataset.panel);
+  panel.hidden=!panel.hidden;
+  updatePanelControls();
+  resize();drawNest();drawDim();
+};
+function setDimView(show){
+  state.showDim=show;
+  $('dimCv').hidden=!show;
+  document.body.classList.toggle('dim',show);
+}
+$('focus3d').onclick=()=>{
+  const hide=panelButtons.some(button=>!$(button.dataset.panel).hidden);
+  for(const button of panelButtons)$(button.dataset.panel).hidden=hide;
+  $('studyPane').dataset.mode='';
+  setDimView(false);
+  updatePanelControls();
+  resize();refresh();
+};
 $('dimBtn').onclick=()=>{
-  state.showDim=!state.showDim;
-  $('dimCv').hidden=!state.showDim;
-  document.body.classList.toggle('dim',state.showDim);
-  resize(); refresh(); drawNest();
+  setDimView(!state.showDim);
+  updatePanelControls();
+  resize();refresh();
 };
 $('pick').onclick=()=>{ $('picker').style.display='flex'; buildCards(); };
 $('pClose').onclick=()=>{ $('picker').style.display='none'; };
